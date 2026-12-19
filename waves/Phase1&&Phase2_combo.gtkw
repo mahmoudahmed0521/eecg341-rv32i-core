@@ -1,0 +1,71 @@
+[*]
+[*] GTKWave Analyzer v3.3.126 (w)1999-2026 BSI
+[*] Sat Dec 19 12:44:45 2026
+[*]
+[dumpfile] "/mnt/e/Adv_Processor_Project/eecg341-rv32i-core/waves/combo.vcd"
+[dumpfile_mtime] "Sat Dec 19 11:55:32 2026"
+[dumpfile_size] 49883
+[savefile] "/mnt/e/Adv_Processor_Project/eecg341-rv32i-core/waves/Phase1&&Phase2_combo.gtkw"
+[timestart] 0
+[size] 1920 1093
+[pos] -27 -24
+*-15.574546 321800 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1
+[treeopen] tb_core.
+[sst_width] 297
+[signals_width] 262
+[sst_expanded] 1
+[sst_vpaned_height] 328
+@200
+-PIPELINE
+@28
+tb_core.dut.clk
+tb_core.dut.rst_n
+@24
+tb_core.dut.if_pc[31:0]
+@28
+tb_core.dut.ifid_valid_q
+@25
+tb_core.dut.idex_pc_q[31:0]
+@28
+tb_core.dut.idex_valid_q
+tb_core.dut.exmem_valid_q
+tb_core.dut.memwb_valid_q
+@200
+-
+-Hazards (ph_1)
+@28
+[color] 3
+tb_core.dut.stall_if
+[color] 3
+tb_core.dut.stall_id
+[color] 3
+tb_core.dut.bubble_ex
+@24
+[color] 3
+tb_core.dut.fwd_a_sel[1:0]
+[color] 3
+tb_core.dut.fwd_b_sel[1:0]
+[color] 3
+tb_core.dut.exmem_rd_addr_q[4:0]
+[color] 3
+tb_core.dut.memwb_rd_addr_q[4:0]
+@200
+-
+-branches& Traps (ph_2a)
+@28
+[color] 5
+tb_core.dut.jump_taken_ex
+@22
+[color] 5
+tb_core.dut.jump_target_ex[31:0]
+@28
+[color] 5
+tb_core.dut.pc_redirect
+@22
+[color] 5
+tb_core.dut.pc_redirect_target[31:0]
+@28
+[color] 5
+tb_core.dut.trap_taken_mem
+[pattern_trace] 1
+[pattern_trace] 0
