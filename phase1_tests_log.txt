@@ -1,0 +1,27 @@
+== sample_hazards
+tb_core: EBREAK retired at PC=0x0000001c after 12 cycles (tb/programs/sample_hazards.hex)
+PASS: tb/programs/sample_hazards.hex matches golden_model.py (7 retirements).
+== hz1_exmem
+tb_core: EBREAK retired at PC=0x00000010 after 8 cycles (tb/programs/hz1_exmem.hex)
+PASS: tb/programs/hz1_exmem.hex matches golden_model.py (4 retirements).
+== hz2_memwb
+tb_core: EBREAK retired at PC=0x00000014 after 9 cycles (tb/programs/hz2_memwb.hex)
+PASS: tb/programs/hz2_memwb.hex matches golden_model.py (5 retirements).
+== hz3_priority
+tb_core: EBREAK retired at PC=0x0000001c after 11 cycles (tb/programs/hz3_priority.hex)
+PASS: tb/programs/hz3_priority.hex matches golden_model.py (7 retirements).
+== hz4_loaduse
+tb_core: EBREAK retired at PC=0x00000030 after 19 cycles (tb/programs/hz4_loaduse.hex)
+PASS: tb/programs/hz4_loaduse.hex matches golden_model.py (12 retirements).
+== hz5_x0
+tb_core: EBREAK retired at PC=0x00000020 after 12 cycles (tb/programs/hz5_x0.hex)
+PASS: tb/programs/hz5_x0.hex matches golden_model.py (5 retirements).
+== hz6_store_fwd
+tb_core: EBREAK retired at PC=0x00000024 after 13 cycles (tb/programs/hz6_store_fwd.hex)
+PASS: tb/programs/hz6_store_fwd.hex matches golden_model.py (9 retirements).
+== hz7_both_operands
+tb_core: EBREAK retired at PC=0x0000001c after 11 cycles (tb/programs/hz7_both_operands.hex)
+PASS: tb/programs/hz7_both_operands.hex matches golden_model.py (7 retirements).
+== hz8_loaduse_operands
+tb_core: EBREAK retired at PC=0x00000028 after 17 cycles (tb/programs/hz8_loaduse_operands.hex)
+PASS: tb/programs/hz8_loaduse_operands.hex matches golden_model.py (10 retirements).
