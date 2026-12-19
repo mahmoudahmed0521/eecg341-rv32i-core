@@ -2,9 +2,6 @@
     addi x2, x0, 5
     addi x3, x0, -1
     addi x4, x0, 10
-    addi x0, x0, 0
-    addi x0, x0, 0
-    addi x0, x0, 0
     # 1. BEQ taken (5 == 5)
     beq  x1, x2, beq_t_ok
     addi x10, x0, 1
