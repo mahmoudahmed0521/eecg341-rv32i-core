@@ -1,21 +1,19 @@
 // ============================================================
-// hazard_unit.sv — PHASE 1 STUB
+// hazard_unit.sv — PHASE 1
 // ------------------------------------------------------------
-// As shipped, this module outputs no forwarding and no stalls,
-// so back-to-back RAW hazards and load-use hazards compute
-// wrong results.
+// 1. FORWARDING (fwd_a_sel, fwd_b_sel)
+//      2'b00 = no forwarding (use ID/EX register value)
+//      2'b01 = forward from EX/MEM  (newest producer, wins ties)
+//      2'b10 = forward from MEM/WB  (older producer)
+//    Never forwards when the producer's destination is x0 or when
+//    the producer does not write a register (reg_write = 0).
 //
-// Phase 1 TODO:
-//   1. FORWARDING (fwd_a_sel, fwd_b_sel):
-//      Compare idex_rs1_addr / idex_rs2_addr against:
-//        - exmem_rd_addr (when exmem_reg_write && exmem_rd_addr != 0) -> 2'b01
-//        - memwb_rd_addr (when memwb_reg_write && memwb_rd_addr != 0) -> 2'b10
-//      EX/MEM (2'b01) MUST take priority over MEM/WB (2'b10).
-//
-//   2. LOAD-USE STALL (stall_if, stall_id, bubble_ex):
-//      When idex_mem_read && (idex_rd_addr != 0) &&
-//           (idex_rd_addr == id_rs1_addr || idex_rd_addr == id_rs2_addr):
-//      Assert stall_if = 1, stall_id = 1, bubble_ex = 1 for 1 cycle.
+// 2. LOAD-USE STALL (stall_if, stall_id, bubble_ex)
+//    A load in EX has no data until MEM, so a consumer in ID right
+//    behind it must wait one cycle: freeze PC (stall_if), freeze
+//    IF/ID (stall_id), and turn ID/EX into a bubble (bubble_ex).
+//    Next cycle the load is in MEM, idex_mem_read is 0 (bubble),
+//    the stall drops, and the consumer is later served from MEM/WB.
 // ============================================================
 module hazard_unit import rv32i_pkg::*; (
     input  logic [4:0] id_rs1_addr,
@@ -39,16 +37,38 @@ module hazard_unit import rv32i_pkg::*; (
     output logic       bubble_ex
 );
 
-  /* verilator lint_off UNUSEDSIGNAL */
-  // ---------------- STUB: replace below in Phase 1 ----------------
+  logic exmem_valid;   // EX/MEM holds a real register write (not x0)
+  logic memwb_valid;   // MEM/WB holds a real register write (not x0)
+  logic load_use;
+
+  assign exmem_valid = exmem_reg_write && (exmem_rd_addr != 5'd0);
+  assign memwb_valid = memwb_reg_write && (memwb_rd_addr != 5'd0);
+
+  // ---------------- Forwarding ----------------
+  // EX/MEM is checked first so the newest value wins.
   always_comb begin
-    fwd_a_sel = 2'b00;
-    fwd_b_sel = 2'b00;
-    stall_if  = 1'b0;
-    stall_id  = 1'b0;
-    bubble_ex = 1'b0;
+    if (exmem_valid && (exmem_rd_addr == idex_rs1_addr))
+      fwd_a_sel = 2'b01;
+    else if (memwb_valid && (memwb_rd_addr == idex_rs1_addr))
+      fwd_a_sel = 2'b10;
+    else
+      fwd_a_sel = 2'b00;
+
+    if (exmem_valid && (exmem_rd_addr == idex_rs2_addr))
+      fwd_b_sel = 2'b01;
+    else if (memwb_valid && (memwb_rd_addr == idex_rs2_addr))
+      fwd_b_sel = 2'b10;
+    else
+      fwd_b_sel = 2'b00;
   end
-  // ---------------- end stub ----------------
-  /* verilator lint_on UNUSEDSIGNAL */
+
+  // ---------------- Load-use stall ----------------
+  assign load_use = idex_mem_read && (idex_rd_addr != 5'd0) &&
+                    ((idex_rd_addr == id_rs1_addr) ||
+                     (idex_rd_addr == id_rs2_addr));
+
+  assign stall_if  = load_use;
+  assign stall_id  = load_use;
+  assign bubble_ex = load_use;
 
 endmodule : hazard_unit
