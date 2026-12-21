@@ -338,4 +338,57 @@ module core_top import rv32i_pkg::*; #(
       .bubble_ex      (bubble_ex)
   );
 
+  // ============== Bonus: pipeline invariant assertions ==============
+  logic        chk_stall_q, chk_redirect_q, chk_trap_q;
+  logic [31:0] chk_if_pc_q, chk_ifid_pc_q, chk_ifid_instr_q;
+
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      chk_stall_q      <= 1'b0;
+      chk_redirect_q   <= 1'b0;
+      chk_trap_q       <= 1'b0;
+      chk_if_pc_q      <= 32'd0;
+      chk_ifid_pc_q    <= 32'd0;
+      chk_ifid_instr_q <= 32'd0;
+    end else begin
+      chk_stall_q      <= stall_id && !pc_redirect;
+      chk_redirect_q   <= pc_redirect;
+      chk_trap_q       <= trap_taken_mem;
+      chk_if_pc_q      <= if_pc;
+      chk_ifid_pc_q    <= ifid_pc_q;
+      chk_ifid_instr_q <= ifid_instr_q;
+
+      // 1. x0: reads as zero and is never a forwarding source
+      a_x0_read: assert ((id_rs1_addr != 5'd0 || id_rs1_data == 32'd0) &&
+                         (id_rs2_addr != 5'd0 || id_rs2_data == 32'd0))
+        else $error("x0 read as non-zero");
+      a_x0_fwd: assert ((fwd_a_sel == 2'b00 || idex_rs1_addr_q != 5'd0) &&
+                        (fwd_b_sel == 2'b00 || idex_rs2_addr_q != 5'd0))
+        else $error("forwarding into x0");
+
+      // 2. A misaligned instruction never retires
+      a_retire_aligned: assert (!memwb_valid_q || memwb_pc4_q[1:0] == 2'b00)
+        else $error("misaligned PC retired");
+
+      // 3. A stall holds PC and IF/ID, and inserts a bubble into EX
+      a_stall_holds: assert (!chk_stall_q || (if_pc == chk_if_pc_q &&
+                             ifid_pc_q == chk_ifid_pc_q &&
+                             ifid_instr_q == chk_ifid_instr_q && !idex_valid_q))
+        else $error("stall did not hold the front of the pipeline");
+
+      // 4. Squashed instructions cannot write registers or memory
+      a_flush_front: assert (!chk_redirect_q || (!ifid_valid_q && !idex_valid_q))
+        else $error("instruction survived a flush");
+      a_bubble_safe: assert (idex_valid_q ||
+                             (!idex_ctrl_q.reg_write && !idex_ctrl_q.mem_write))
+        else $error("bubble can write state");
+      a_trap_squash: assert (!chk_trap_q || (!exmem_valid_q && !memwb_valid_q))
+        else $error("instruction survived a trap");
+
+      // 5. A trap redirects to the handler in the next cycle
+      a_trap_redirect: assert (!chk_trap_q || if_pc == TRAP_VECTOR)
+        else $error("trap did not redirect to TRAP_VECTOR");
+    end
+  end
+
 endmodule : core_top
