@@ -28,6 +28,26 @@ module tb_core;
   int     max_cycles;
   int     cycle_count = 0;
 
+  // ---- Phase 2b statistics ----
+  int unsigned n_retired;
+  int unsigned n_branches;
+  int unsigned n_mispredict;
+
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      n_retired    <= 0;
+      n_branches   <= 0;
+      n_mispredict <= 0;
+    end else begin
+      if (dut.memwb_valid_q) n_retired <= n_retired + 1;
+      if (dut.idex_valid_q && dut.idex_ctrl_q.is_branch && !dut.trap_taken_mem) begin
+        n_branches <= n_branches + 1;
+        // misprediction = EX found the fetch-stage guess was wrong
+        if (dut.mispredict_ex) n_mispredict <= n_mispredict + 1;
+      end
+    end
+  end
+
   initial begin
     if (!$value$plusargs("PROGRAM=%s", program_hex))
       program_hex = "tb/programs/sample_hazards.hex";
@@ -69,6 +89,10 @@ module tb_core;
         $fclose(trace_fd);
         $display("tb_core: EBREAK retired at PC=0x%08h after %0d cycles (%s)",
                  retire_pc, cycle_count, program_hex);
+        $display("STATS: cycles=%0d retired=%0d CPI=%f branches=%0d mispredicts=%0d rate=%f",
+                 cycle_count, n_retired + 1, real'(cycle_count) / real'(n_retired + 1),
+                 n_branches, n_mispredict,
+                 (n_branches == 0) ? 0.0 : real'(n_mispredict) / real'(n_branches));
         $finish;
       end else if (dut.memwb_ctrl_q.reg_write && (dut.memwb_rd_addr_q != 5'd0)) begin
         $fdisplay(trace_fd, "%08h R %0d %08h",
