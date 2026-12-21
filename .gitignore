@@ -7,3 +7,15 @@ __pycache__/
 .DS_Store
 .dide/
 waves/*.vcd
+
+# Verilator build outputs
+obj_base/
+obj_cache/
+tb/cache/obj/
+tb/cache/mut/
+
+# Simulation artifacts
+*.vcd
+retire_log.txt
+work_golden_log.txt
+work_cache/

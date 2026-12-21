@@ -1,18 +1,16 @@
 // ============================================================
 // core_top.sv — 5-stage in-order RV32I pipeline top level.
 //
-// Phase 2a: Adds conditional branch redirect and precise
-// exception handling (instruction misaligned, illegal, ECALL,
-// misaligned load/store) with full pipeline flush and redirect
-// to TRAP_VECTOR.
-//
 // Retirement is observed by tb/tb_core.sv via hierarchical
 // references into the MEM/WB registers (memwb_*_q). Do not
 // rename those signals without updating tb/tb_core.sv.
+//
+// Phase 3: the data cache can stall the MEM stage (mem_stall).
+// On a stall IF, ID, EX and EX/MEM freeze and MEM/WB receives a
+// bubble. jump_fire is jump_taken_ex gated by !mem_stall so a
+// branch/jump held in EX only redirects when it really advances.
 // ============================================================
-module core_top import rv32i_pkg::*; #(
-    parameter logic [31:0] TRAP_VECTOR = 32'h0000_0100
-) (
+module core_top import rv32i_pkg::*; (
     input logic clk,
     input logic rst_n
 );
@@ -20,23 +18,19 @@ module core_top import rv32i_pkg::*; #(
   // ================= IF =================
   logic [31:0] if_pc, if_instr;
   logic        stall_if, stall_id, bubble_ex;
-  logic        ex_jump_taken;
   logic        jump_taken_ex;
   logic [31:0] jump_target_ex;
-  logic        trap_taken_mem;
-  logic        pc_redirect;
-  logic [31:0] pc_redirect_target;
+  logic        mem_stall;     // MEM stage (cache) not ready
+  logic        jump_fire;     // jump_taken_ex that actually advances
 
-  // Trap in MEM has higher priority than branch/jump in EX
-  assign pc_redirect        = trap_taken_mem || jump_taken_ex;
-  assign pc_redirect_target = trap_taken_mem ? TRAP_VECTOR : jump_target_ex;
+  assign jump_fire = jump_taken_ex && !mem_stall;
 
   if_stage if_stage_inst (
       .clk           (clk),
       .rst_n         (rst_n),
-      .stall         (stall_if && !pc_redirect),
-      .pc_sel_jump   (pc_redirect),
-      .pc_jump_target(pc_redirect_target),
+      .stall         (stall_if || mem_stall),
+      .pc_sel_jump   (jump_fire),
+      .pc_jump_target(jump_target_ex),
       .pc_out        (if_pc),
       .instr_out     (if_instr)
   );
@@ -50,11 +44,11 @@ module core_top import rv32i_pkg::*; #(
       ifid_valid_q <= 1'b0;
       ifid_pc_q    <= 32'd0;
       ifid_instr_q <= 32'h0000_0013; // NOP
-    end else if (pc_redirect) begin
+    end else if (jump_fire) begin
       ifid_valid_q <= 1'b0;
       ifid_pc_q    <= 32'd0;
       ifid_instr_q <= 32'h0000_0013;
-    end else if (!stall_id) begin
+    end else if (!stall_id && !mem_stall) begin
       ifid_valid_q <= 1'b1;
       ifid_pc_q    <= if_pc;
       ifid_instr_q <= if_instr;
@@ -102,7 +96,10 @@ module core_top import rv32i_pkg::*; #(
       idex_rs1_addr_q <= 5'd0;
       idex_rs2_addr_q <= 5'd0;
       idex_rd_addr_q  <= 5'd0;
-    end else if (pc_redirect || bubble_ex) begin
+    end else if (mem_stall) begin
+      // frozen: hold ID/EX while the MEM stage is waiting
+      idex_valid_q    <= idex_valid_q;
+    end else if (jump_taken_ex || bubble_ex) begin
       idex_valid_q    <= 1'b0;
       idex_ctrl_q     <= '0;
       idex_pc_q       <= 32'd0;
@@ -131,6 +128,36 @@ module core_top import rv32i_pkg::*; #(
   logic [31:0] exmem_alu_result_q, exmem_pc4_q, exmem_fwd_data, memwb_wb_data_q;
   ctrl_t       exmem_ctrl_q;
 
+  // Last-retired register write. While the MEM stage stalls, MEM/WB turns
+  // into a bubble after one cycle, but an instruction frozen in EX may still
+  // depend on that write through a stale ID/EX operand. This holder keeps
+  // the most recent retired write available to the forwarding logic.
+  logic        wbh_we_q;
+  logic [4:0]  wbh_rd_q;
+  logic [31:0] wbh_data_q;
+  logic        memwb_writes_reg;
+  logic        fwd_wb_we;
+  logic [4:0]  fwd_wb_rd;
+  logic [31:0] fwd_wb_data;
+
+  assign memwb_writes_reg = memwb_valid_q && memwb_ctrl_q.reg_write &&
+                            (memwb_rd_addr_q != 5'd0);
+  assign fwd_wb_we   = memwb_writes_reg ? 1'b1             : wbh_we_q;
+  assign fwd_wb_rd   = memwb_writes_reg ? memwb_rd_addr_q  : wbh_rd_q;
+  assign fwd_wb_data = memwb_writes_reg ? memwb_wb_data_q  : wbh_data_q;
+
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      wbh_we_q   <= 1'b0;
+      wbh_rd_q   <= 5'd0;
+      wbh_data_q <= 32'd0;
+    end else if (memwb_writes_reg) begin
+      wbh_we_q   <= 1'b1;
+      wbh_rd_q   <= memwb_rd_addr_q;
+      wbh_data_q <= memwb_wb_data_q;
+    end
+  end
+
   // Forward PC+4 for JAL/JALR, otherwise ALU result
   assign exmem_fwd_data = (exmem_ctrl_q.wb_sel == WB_PC4) ? exmem_pc4_q : exmem_alu_result_q;
 
@@ -143,18 +170,15 @@ module core_top import rv32i_pkg::*; #(
       .fwd_a_sel     (fwd_a_sel),
       .fwd_b_sel     (fwd_b_sel),
       .fwd_exmem_data(exmem_fwd_data),
-      .fwd_memwb_data(memwb_wb_data_q),
+      .fwd_memwb_data(fwd_wb_data),
       .alu_result    (ex_alu_result),
       .store_data    (ex_store_data),
       .jump_target   (jump_target_ex),
-      .jump_taken    (ex_jump_taken)
+      .jump_taken    (jump_taken_ex)
   );
-
-  assign jump_taken_ex = idex_valid_q && ex_jump_taken;
 
   // ============== EX/MEM register ==============
   logic        exmem_valid_q;
-  logic [31:0] exmem_pc_q;
   logic [31:0] exmem_store_data_q;
   logic [4:0]  exmem_rd_addr_q;
 
@@ -164,107 +188,30 @@ module core_top import rv32i_pkg::*; #(
       exmem_ctrl_q       <= '0;
       exmem_alu_result_q <= 32'd0;
       exmem_store_data_q <= 32'd0;
-      exmem_pc_q         <= 32'd0;
       exmem_pc4_q        <= 32'd0;
       exmem_rd_addr_q    <= 5'd0;
-    end else if (trap_taken_mem) begin
-      // Squash younger instruction that was in EX
-      exmem_valid_q      <= 1'b0;
-      exmem_ctrl_q       <= '0;
-      exmem_alu_result_q <= 32'd0;
-      exmem_store_data_q <= 32'd0;
-      exmem_pc_q         <= 32'd0;
-      exmem_pc4_q        <= 32'd0;
-      exmem_rd_addr_q    <= 5'd0;
-    end else begin
+    end else if (!mem_stall) begin
       exmem_valid_q      <= idex_valid_q;
       exmem_ctrl_q       <= idex_ctrl_q;
       exmem_alu_result_q <= ex_alu_result;
       exmem_store_data_q <= ex_store_data;
-      exmem_pc_q         <= idex_pc_q;
       exmem_pc4_q        <= idex_pc_q + 32'd4;
       exmem_rd_addr_q    <= idex_rd_addr_q;
     end
   end
 
-  // ================= MEM & Precise Exceptions =================
-  logic        exc_instr_misalign_mem;
-  logic        exc_illegal_mem;
-  logic        exc_ecall_mem;
-  logic        exc_load_misalign_mem;
-  logic        exc_store_misalign_mem;
-  logic        mem_misalign_addr;
-  logic [31:0] trap_cause_mem;
-  logic        mem_stage_valid;
-  ctrl_t       mem_stage_ctrl;
+  // ================= MEM =================
   logic [31:0] mem_rdata;
-
-  // Standard RISC-V mcause codes:
-  //   0 = instruction address misaligned
-  //   2 = illegal instruction
-  //   4 = load address misaligned
-  //   6 = store address misaligned
-  //  11 = environment call from M-mode (ECALL)
-  always_comb begin
-    unique case (exmem_ctrl_q.mem_size)
-      2'b01:   mem_misalign_addr = exmem_alu_result_q[0];
-      2'b10:   mem_misalign_addr = (exmem_alu_result_q[1:0] != 2'b00);
-      default: mem_misalign_addr = 1'b0;
-    endcase
-
-    exc_instr_misalign_mem = exmem_valid_q && (exmem_pc_q[1:0] != 2'b00);
-    exc_illegal_mem        = exmem_valid_q && exmem_ctrl_q.illegal;
-    exc_ecall_mem          = exmem_valid_q && exmem_ctrl_q.is_ecall;
-    exc_load_misalign_mem  = exmem_valid_q && exmem_ctrl_q.mem_read  && mem_misalign_addr;
-    exc_store_misalign_mem = exmem_valid_q && exmem_ctrl_q.mem_write && mem_misalign_addr;
-
-    trap_taken_mem = exc_instr_misalign_mem ||
-                     exc_illegal_mem        ||
-                     exc_ecall_mem          ||
-                     exc_load_misalign_mem  ||
-                     exc_store_misalign_mem;
-
-    if (exc_instr_misalign_mem)      trap_cause_mem = 32'd0;
-    else if (exc_illegal_mem)        trap_cause_mem = 32'd2;
-    else if (exc_ecall_mem)          trap_cause_mem = 32'd11;
-    else if (exc_load_misalign_mem)  trap_cause_mem = 32'd4;
-    else if (exc_store_misalign_mem) trap_cause_mem = 32'd6;
-    else                             trap_cause_mem = 32'd0;
-
-    // Prevent faulting store/load from having any memory side effect
-    mem_stage_valid = exmem_valid_q && !trap_taken_mem;
-    mem_stage_ctrl  = '0;
-    if (!trap_taken_mem) begin
-      mem_stage_ctrl = exmem_ctrl_q;
-    end
-  end
-
-  // Recorded trap state (inspect in dump.vcd)
-  logic        trap_pulse_q;
-  logic [31:0] mepc_q;
-  logic [31:0] mcause_q;
-
-  always_ff @(posedge clk or negedge rst_n) begin
-    if (!rst_n) begin
-      trap_pulse_q <= 1'b0;
-      mepc_q       <= 32'd0;
-      mcause_q     <= 32'd0;
-    end else begin
-      trap_pulse_q <= trap_taken_mem;
-      if (trap_taken_mem) begin
-        mepc_q   <= exmem_pc_q;
-        mcause_q <= trap_cause_mem;
-      end
-    end
-  end
 
   mem_stage mem_stage_inst (
       .clk       (clk),
-      .valid     (mem_stage_valid),
-      .ctrl      (mem_stage_ctrl),
+      .rst_n     (rst_n),
+      .valid     (exmem_valid_q),
+      .ctrl      (exmem_ctrl_q),
       .alu_result(exmem_alu_result_q),
       .store_data(exmem_store_data_q),
-      .mem_rdata (mem_rdata)
+      .mem_rdata (mem_rdata),
+      .mem_stall (mem_stall)
   );
 
   // ============== MEM/WB register ==============
@@ -284,8 +231,8 @@ module core_top import rv32i_pkg::*; #(
       memwb_rd_addr_q     <= 5'd0;
       memwb_store_addr_q  <= 32'd0;
       memwb_store_data_q  <= 32'd0;
-    end else if (trap_taken_mem) begin
-      // Squash the faulting instruction itself so it never writes rd or retires
+    end else if (mem_stall) begin
+      // MEM not finished: send a bubble down the pipe (no retirement)
       memwb_valid_q       <= 1'b0;
       memwb_ctrl_q        <= '0;
       memwb_alu_result_q  <= 32'd0;
@@ -329,8 +276,8 @@ module core_top import rv32i_pkg::*; #(
       .idex_mem_read  (idex_valid_q && idex_ctrl_q.mem_read),
       .exmem_rd_addr  (exmem_rd_addr_q),
       .exmem_reg_write(exmem_valid_q && exmem_ctrl_q.reg_write),
-      .memwb_rd_addr  (memwb_rd_addr_q),
-      .memwb_reg_write(memwb_valid_q && memwb_ctrl_q.reg_write),
+      .memwb_rd_addr  (fwd_wb_rd),
+      .memwb_reg_write(fwd_wb_we),
       .fwd_a_sel      (fwd_a_sel),
       .fwd_b_sel      (fwd_b_sel),
       .stall_if       (stall_if),
