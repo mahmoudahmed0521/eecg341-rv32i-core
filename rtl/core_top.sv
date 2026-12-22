@@ -444,9 +444,9 @@ module core_top import rv32i_pkg::*; #(
       chk_ifid_pc_q    <= 32'd0;
       chk_ifid_instr_q <= 32'd0;
     end else begin
-      chk_stall_q      <= stall_id && !pc_redirect;
+      chk_stall_q      <= stall_id && !pc_redirect && !mem_stall;  // cache stall freezes ID/EX instead of bubbling
       chk_redirect_q   <= pc_redirect;
-      chk_trap_q       <= trap_taken_mem;
+      chk_trap_q       <= trap_taken_mem && !mem_stall;
       chk_if_pc_q      <= if_pc;
       chk_ifid_pc_q    <= ifid_pc_q;
       chk_ifid_instr_q <= ifid_instr_q;
@@ -481,6 +481,92 @@ module core_top import rv32i_pkg::*; #(
       // 5. A trap redirects to the handler in the next cycle
       a_trap_redirect: assert (!chk_trap_q || if_pc == TRAP_VECTOR)
         else $error("trap did not redirect to TRAP_VECTOR");
+    end
+  end
+
+  // ============== Bonus: functional coverage (event counters) ==============
+  // Each event is counted once per instruction/stall. Print with +cov_stats.
+  // sw/run_coverage.py runs every program and writes docs/coverage_report.md.
+  localparam int COV_N = 27;
+  string          cov_name [COV_N];
+  int unsigned    cov_q    [COV_N];
+  logic [COV_N-1:0] cov_ev;
+  logic [4:0]     cov_br_hist_q;   // a branch resolved in EX within the last 5 cycles
+  logic           cov_ex, cov_br, cov_trap;
+  int             cov_f3;
+
+  initial begin
+    cov_name[0]  = "fwd_exmem_a";      cov_name[1]  = "fwd_exmem_b";
+    cov_name[2]  = "fwd_memwb_a";      cov_name[3]  = "fwd_memwb_b";
+    cov_name[4]  = "fwd_priority_both"; cov_name[5] = "load_use_stall";
+    cov_name[6]  = "x0_write_then_read";
+    cov_name[7]  = "beq_taken";   cov_name[8]  = "bne_taken";
+    cov_name[9]  = "blt_taken";   cov_name[10] = "bge_taken";
+    cov_name[11] = "bltu_taken";  cov_name[12] = "bgeu_taken";
+    cov_name[13] = "beq_not_taken";  cov_name[14] = "bne_not_taken";
+    cov_name[15] = "blt_not_taken";  cov_name[16] = "bge_not_taken";
+    cov_name[17] = "bltu_not_taken"; cov_name[18] = "bgeu_not_taken";
+    cov_name[19] = "branch_pred_correct"; cov_name[20] = "branch_mispredict";
+    cov_name[21] = "exc_ecall";   cov_name[22] = "exc_illegal";
+    cov_name[23] = "exc_load_misalign"; cov_name[24] = "exc_store_misalign";
+    cov_name[25] = "exc_instr_misalign"; cov_name[26] = "exc_right_after_branch";
+  end
+
+  always_comb begin
+    cov_ex   = idex_valid_q && !mem_stall && !trap_taken_mem;
+    cov_br   = cov_ex && idex_ctrl_q.is_branch;
+    cov_trap = trap_taken_mem && !mem_stall;
+    cov_ev   = '0;
+    cov_f3   = 0;
+
+    cov_ev[0] = cov_ex && (fwd_a_sel == 2'b01);
+    cov_ev[1] = cov_ex && (fwd_b_sel == 2'b01);
+    cov_ev[2] = cov_ex && (fwd_a_sel == 2'b10);
+    cov_ev[3] = cov_ex && (fwd_b_sel == 2'b10);
+    cov_ev[4] = cov_ex &&
+                (exmem_valid_q && exmem_ctrl_q.reg_write && exmem_rd_addr_q != 5'd0) &&
+                (memwb_valid_q && memwb_ctrl_q.reg_write && memwb_rd_addr_q != 5'd0) &&
+                ((exmem_rd_addr_q == idex_rs1_addr_q && memwb_rd_addr_q == idex_rs1_addr_q) ||
+                 (exmem_rd_addr_q == idex_rs2_addr_q && memwb_rd_addr_q == idex_rs2_addr_q));
+    cov_ev[5] = stall_id && !mem_stall && !pc_redirect;
+    cov_ev[6] = cov_ex && (idex_rs1_addr_q == 5'd0 || idex_rs2_addr_q == 5'd0) &&
+                ((exmem_valid_q && exmem_ctrl_q.reg_write && exmem_rd_addr_q == 5'd0) ||
+                 (memwb_valid_q && memwb_ctrl_q.reg_write && memwb_rd_addr_q == 5'd0));
+
+    unique case (idex_ctrl_q.branch_funct3)
+      3'b000: cov_f3 = 0;  3'b001: cov_f3 = 1;  3'b100: cov_f3 = 2;
+      3'b101: cov_f3 = 3;  3'b110: cov_f3 = 4;  default: cov_f3 = 5;
+    endcase
+    if (cov_br) begin
+      if (ex_jump_taken) cov_ev[7  + cov_f3] = 1'b1;
+      else               cov_ev[13 + cov_f3] = 1'b1;
+      cov_ev[19] = !mispredict_ex;
+      cov_ev[20] =  mispredict_ex;
+    end
+
+    cov_ev[21] = cov_trap && (trap_cause_mem == 32'd11);
+    cov_ev[22] = cov_trap && (trap_cause_mem == 32'd2);
+    cov_ev[23] = cov_trap && (trap_cause_mem == 32'd4);
+    cov_ev[24] = cov_trap && (trap_cause_mem == 32'd6);
+    cov_ev[25] = cov_trap && exc_instr_misalign_mem;
+    cov_ev[26] = cov_trap && (|cov_br_hist_q);
+  end
+
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      cov_br_hist_q <= 5'b0;
+      for (int i = 0; i < COV_N; i++) cov_q[i] <= 0;
+    end else begin
+      cov_br_hist_q <= {cov_br_hist_q[3:0], cov_br};
+      for (int i = 0; i < COV_N; i++) if (cov_ev[i]) cov_q[i] <= cov_q[i] + 1;
+    end
+  end
+
+  final begin
+    if ($test$plusargs("cov_stats")) begin
+      $write("cov_stats:");
+      for (int i = 0; i < COV_N; i++) $write(" %s=%0d", cov_name[i], cov_q[i]);
+      $write("\n");
     end
   end
 

@@ -18,6 +18,7 @@ EXPECTED = {
     "test_exc_misalign_instr": (1, 0x06, 0),
     "test_exc_two_backtoback": (1, 0x04, 11),
     "test_exc_after_branch":   (0, 0, 0),
+    "test_exc_branch_then_ecall": (1, 0x1C, 11),
     "test_bp_exc_in_loop":     (1, 0x1C, 4),
     "test_bp_exc_after_loop":  (1, 0x10, 11),
 }
