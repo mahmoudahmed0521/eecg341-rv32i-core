@@ -36,6 +36,7 @@ cache_tb:
 
 regress: obj_cache/Vtb_core obj_base/Vtb_core
 	python3 -I sw/run_cache_regression.py
+	python3 -I sw/check_traps.py
 
 clean:
 	rm -rf obj_cache obj_base obj_dir_bp work_* *.vcd retire_log.txt golden_log.txt

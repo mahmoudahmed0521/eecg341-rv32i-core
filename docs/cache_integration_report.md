@@ -1,57 +1,55 @@
-# تقرير دمج الـ Data Cache في الـ RV32I Core (Phase 3 - direct-mapped)
+# تقرير دمج الـ Data Cache في الـ RV32I Core (Phase 3, direct-mapped)
 
-التاريخ: 2026-12-21 · الأداة: `Verilator 5.020` (نفس إصدار WSL عندك).
+التاريخ: 2026-12-22. الأداة: `Verilator 5.020`. الكود: فرع `phase3a-cache` عند `f4a8089`، ومعه إضافة فحص الـ traps.
 
 ## 1. النتيجة
 
-الـ cache الـ direct-mapped (16 set × 16 byte) اتركّب في `mem_stage` وبيشتغل مع الـ core كامل، وكل برامج الاختبار بتطابق الـ `golden_model.py`.
+الـ cache (16 set × 16 byte) متركبة في `mem_stage` وشغالة مع الـ branch predictor والـ exceptions.
 
 | الفحص | النتيجة |
 |---|---|
-| Regression (12 برنامج): golden مقابل core بدون cache مقابل core بالـ cache | 12/12 نجاح |
-| أزمنة backing memory (0 و1 و2 و5 cycles زيادة لكل beat) | 12/12 في كل الأزمنة |
-| تشغيل بقيم ابتدائية عشوائية (`--x-initial unique` و`+verilator+rand+reset+2`) | 24/24 |
-| الـ cache TB المستقل (`tb/cache/tb_cache.sv`) على `rtl/cache.sv` | `167/167` تغطية، 6 seeds ناجحة |
-| الـ build تحت `-Wall` | تحذيرات `UNUSEDSIGNAL` فقط في `ex_stage.sv` و`wb_stage.sv` (الأصلية، من غير تغيير) |
+| `make regress`: golden مقابل core بدون cache وبالـ cache | 38 برنامج، 0 failures |
+| فحص الـ traps (`sw/check_traps.py`) على البناءين | 20 تشغيلة، 0 failures |
+| الاتنين السابقين بـ `LATENCY` = 0 و1 و2 و5 | نجاح في كل القيم |
+| `make -C tb/cache run` | نجاح، تغطية 167/167 |
+| `make -C tb/cache seeds` | 6 seeds ناجحة |
+| `make bp_test` | نجاح، 14 checks |
 
-## 2. اللي اتغيّر في الـ core
+## 2. التغييرات في الـ core
 
-1. **`rtl/cache.sv`**: نفس الـ cache المختبرة، بنفس الـ ports والـ parameters بتاعة الـ stub.
-2. **`rtl/cache_mem_backend.sv` (جديد)**: بيوصّل الـ cache بـ `dmem` كلمة كلمة (`size = word`) ويدّي handshake عبر `mem_resp_ready` مع latency قابلة للضبط (`+define+CACHE_MEM_LATENCY=n`، الافتراضي 2).
-3. **`rtl/mem_stage.sv`**: بيركّب الـ cache، وبيعمل byte/half select وsign/zero extension (كان `dmem` بيعملها جواه)، وبيطلّع `mem_stall = req_valid && !resp_ready`. `+define+NO_CACHE` بيرجّع السلوك الأصلي (للمقارنة).
-4. **`rtl/core_top.sv`**:
-   - لما `mem_stall = 1`: IF وIF/ID وID/EX وEX/MEM بيتجمّدوا، وMEM/WB بياخد bubble (فمفيش retire مكرر في `retire_log.txt`).
-   - `jump_fire = jump_taken_ex && !mem_stall`: الـ jump/branch المتجمّد في EX ميعملش redirect إلا لما يتحرك فعلاً.
-   - **Forwarding holder (`wbh_*`)**: بيحتفظ بآخر write اتعمله retire. من غيره، instruction متجمّدة في EX ممكن تفقد الـ forwarding من MEM/WB بعد أول cycle من الـ stall وتاخد operand قديم. اتأكدت بـ mutant: تعطيله بيخلّي `cache_stall_forwarding.hex` يفشل (`x6` بيطلع `0` بدل `0xe`).
-   - أسماء `memwb_*_q` اللي `tb_core.sv` بيعتمد عليها متغيرتش، و`tb_core.sv` نفسه متعدلش.
-5. **برامج اختبار جديدة** (`sw/gen_cache_tests.py` بيولّدها): byte/half/word مع extension، conflict thrash، streaming locality، سلاسل dependent loads، sweep بيعمل evictions على كل الـ sets، forwarding عبر الـ stall، وbranch فوق stall.
+- `rtl/cache.sv`: الـ direct-mapped cache.
+- `rtl/cache_mem_backend.sv`: يوصل الـ cache بـ `dmem` كلمة كلمة بزمن قابل للضبط (`CACHE_MEM_LATENCY`، الافتراضي 2).
+- `rtl/mem_stage.sv`: يركب الـ cache ويعمل byte/half select وextension ويطلع `mem_stall`. خيار `NO_CACHE` يرجع السلوك الأصلي.
+- `rtl/core_top.sv`: أثناء `mem_stall` تتجمد IF وID وEX وEX/MEM، وMEM/WB يستقبل bubble. الـ redirect وتحديث الـ predictor وتسجيل `mepc_q`/`mcause_q` تتأجل. سجلات `wbh_*` تحتفظ بآخر write عشان الـ forwarding.
 
-## 3. أداء (cycles، backing latency = 2)
+## 3. الـ Exceptions
+
+التعليمة المسببة للـ trap لا توصل للـ cache ولا تعمل retire، والأحدث منها يتمسح، والتنفيذ يقفز إلى `0x100`. فحص الـ traps يتأكد من عدد الـ traps و`mepc_q` و`mcause_q` وعنوان أول تعليمة بعد الـ trap.
+
+## 4. الأداء (cycles، backing latency = 2)
 
 | البرنامج | بدون cache | مع cache | Hit rate |
 |---|---|---|---|
-| `cache_byte_half_word` | 57 | 111 | 92.3 % |
-| `cache_stream_locality` | 753 | 960 | 57.1 % |
-| `cache_conflict` | 132 | 474 | 22.0 % |
-| `cache_sweep_evict` | 672 | 1368 | 0 % |
+| `cache_branch_over_stall` | 36 | 66 | 92.31% |
+| `cache_byte_half_word` | 57 | 111 | 92.31% |
+| `cache_stream_locality` | 579 | 786 | 57.14% |
+| `cache_conflict` | 114 | 456 | 22.00% |
+| `cache_sweep_evict` | 514 | 1210 | 0.00% |
 
-الـ baseline هنا `dmem` مثالي (latency صفر)، فالـ cache بتزوّد cycles طبيعياً. الفايدة بتظهر مع ذاكرة فعلية بطيئة. القياس يتغيّر بـ `make build LATENCY=<n>`. الـ hit rate بيتحسب من `+cache_stats` عند نهاية المحاكاة.
+بناء `NO_CACHE` يستخدم ذاكرة مثالية بدون تأخير، فالمقارنة دي لا تقيس فايدة الـ cache أمام ذاكرة بطيئة.
 
-## 4. تحفظات
+## 5. حدود التحقق
 
-- **Misaligned access:** الـ `golden_model.py` بيعمل trap والـ core لسه مفيهوش trap logic (Phase 2). في `test_exc_misalign_store.hex` الـ core بيطابق الـ golden لحد الـ trap، وبعدها سلوك الـ store غير المحاذى غير معرّف (الـ cache بتتعامل مع العنوان كـ aligned word). الـ regression بيقارن لحد الـ trap في الحالة دي.
-- الـ cache بتخدم **الـ data side بس**. الـ `if_stage` والـ `imem` والـ `tlb` متغيّروش.
-- الـ stall بيجمّد الـ pipeline كله لحد ما الـ cache ترد، ودي أبسط سياسة صحيحة.
-- لو الـ Makefile عندك مختلف، الملفات اللازمة بالترتيب: `rv32i_pkg.sv` الأول، وبعدها باقي الـ `rtl/*.sv`. محتاج `--trace` (عشان `$dumpfile` في `tb_core.sv`) و`--timescale 1ns/1ps` (عشان `tb_core.sv` هو الوحيد اللي فيه `timescale`).
+- `regress` يقارن برامج الـ exceptions مع الـ golden model لحد الـ trap فقط. بعد الـ trap الفحص مقتصر على القيم في القسم 3.
+- في instruction address misaligned، الـ core يسجل `mepc` = العنوان الهدف (6) ويكتب `rd` للـ `jalr`. مواصفة RISC-V تسجل الـ exception على الـ `jalr` نفسه (4) بدون كتابة `rd`.
+- الـ cache تخدم الـ data side فقط.
 
-## 5. التشغيل (WSL)
+## 6. التشغيل
 
-```
-make build           # core مع الـ cache  -> obj_cache/
-make build_base      # core بدون cache    -> obj_base/
-make regress         # golden مقابل baseline مقابل cached
-make run PROGRAM=tb/programs/cache_stream_locality.hex
-make cache_tb        # الـ testbench المستقل للـ cache
+```bash
+make clean
+make build build_base && make regress
+make -C tb/cache run
 make -C tb/cache seeds
-make build LATENCY=5 # تغيير latency الذاكرة
+make bp_test
 ```
