@@ -11,7 +11,7 @@ LATENCY ?= 2
 
 RTL = rtl/rv32i_pkg.sv rtl/regfile.sv rtl/alu.sv rtl/imem.sv rtl/dmem.sv \
       rtl/if_stage.sv rtl/id_stage.sv rtl/ex_stage.sv rtl/wb_stage.sv \
-      rtl/hazard_unit.sv rtl/tlb.sv rtl/cache.sv rtl/cache_mem_backend.sv \
+      rtl/hazard_unit.sv rtl/branch_predictor.sv rtl/tlb.sv rtl/cache.sv rtl/cache_mem_backend.sv \
       rtl/mem_stage.sv rtl/core_top.sv
 
 VFLAGS = --binary --timing --trace --assert -Wall -Wno-SYNCASYNCNET \
