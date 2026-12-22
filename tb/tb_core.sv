@@ -28,6 +28,59 @@ module tb_core;
   int     max_cycles;
   int     cycle_count = 0;
 
+  // ---- Phase 2b statistics ----
+  int unsigned n_retired;
+  int unsigned n_branches;
+  int unsigned n_mispredict;
+
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      n_retired    <= 0;
+      n_branches   <= 0;
+      n_mispredict <= 0;
+    end else begin
+      if (dut.memwb_valid_q) n_retired <= n_retired + 1;
+      if (dut.idex_valid_q && dut.idex_ctrl_q.is_branch && !dut.trap_taken_mem) begin
+        n_branches <= n_branches + 1;
+        // misprediction = EX found the fetch-stage guess was wrong
+        if (dut.mispredict_ex) n_mispredict <= n_mispredict + 1;
+      end
+    end
+  end
+
+  // ---- Trap checks (enabled by +EXPECT_TRAPS=n) ----
+  int          n_traps = 0;
+  logic        await_handler = 1'b0;
+  logic [31:0] handler_pc = 32'd0;
+
+  always @(posedge clk) begin
+    if (rst_n) begin
+      if (dut.trap_pulse_q) begin
+        n_traps++;
+        await_handler <= 1'b1;
+      end else if (await_handler && dut.memwb_valid_q) begin
+        handler_pc    <= dut.memwb_pc4_q - 32'd4;  // first retire after the trap
+        await_handler <= 1'b0;
+      end
+    end
+  end
+
+  task automatic check_traps();
+    int          exp_traps;
+    logic [31:0] exp_mepc, exp_mcause;
+    bit          ok;
+    if (!$value$plusargs("EXPECT_TRAPS=%d", exp_traps)) return;
+    ok = (n_traps == exp_traps);
+    if (exp_traps > 0) begin
+      if (!$value$plusargs("EXPECT_MEPC=%h", exp_mepc))     ok = 0;
+      if (!$value$plusargs("EXPECT_MCAUSE=%d", exp_mcause)) ok = 0;
+      ok = ok && (dut.mepc_q === exp_mepc) && (dut.mcause_q === exp_mcause)
+              && (handler_pc === 32'h0000_0100);
+    end
+    $display("TRAPCHECK %s traps=%0d mepc=0x%08h mcause=%0d handler=0x%08h",
+             ok ? "PASS" : "FAIL", n_traps, dut.mepc_q, dut.mcause_q, handler_pc);
+  endtask
+
   initial begin
     if (!$value$plusargs("PROGRAM=%s", program_hex))
       program_hex = "tb/programs/sample_hazards.hex";
@@ -69,6 +122,11 @@ module tb_core;
         $fclose(trace_fd);
         $display("tb_core: EBREAK retired at PC=0x%08h after %0d cycles (%s)",
                  retire_pc, cycle_count, program_hex);
+        $display("STATS: cycles=%0d retired=%0d CPI=%f branches=%0d mispredicts=%0d rate=%f",
+                 cycle_count, n_retired + 1, real'(cycle_count) / real'(n_retired + 1),
+                 n_branches, n_mispredict,
+                 (n_branches == 0) ? 0.0 : real'(n_mispredict) / real'(n_branches));
+        check_traps();
         $finish;
       end else if (dut.memwb_ctrl_q.reg_write && (dut.memwb_rd_addr_q != 5'd0)) begin
         $fdisplay(trace_fd, "%08h R %0d %08h",

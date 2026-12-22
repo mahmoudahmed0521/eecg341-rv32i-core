@@ -1,0 +1,32 @@
+[*]
+[*] GTKWave save file for the standalone predictor unit test
+[*] Open with:  gtkwave bp_unit.vcd waves/Phase2b_unit.gtkw
+[*]
+[dumpfile] "bp_unit.vcd"
+[timestart] 0
+[treeopen] TOP.tb_branch_predictor.
+@28
+TOP.tb_branch_predictor.clk
+TOP.tb_branch_predictor.rst_n
+@200
+-LOOKUP
+@24
+TOP.tb_branch_predictor.fetch_pc[31:0]
+@28
+[color] 3
+TOP.tb_branch_predictor.pred_taken
+@24
+[color] 3
+TOP.tb_branch_predictor.pred_target[31:0]
+@200
+-TRAINING
+@28
+TOP.tb_branch_predictor.update_en
+@24
+TOP.tb_branch_predictor.update_pc[31:0]
+@28
+TOP.tb_branch_predictor.update_taken
+@24
+TOP.tb_branch_predictor.update_target[31:0]
+[pattern_trace] 1
+[pattern_trace] 0
