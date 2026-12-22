@@ -45,7 +45,7 @@ clean:
 
 # Phase 2b: standalone unit test of the BHT + BTB (writes bp_unit.vcd)
 bp_test:
-	$(VERILATOR) --binary --timing --trace --assert -Wall --timescale 1ns/1ps \
+	verilator --binary --timing --trace --assert -Wall --timescale 1ns/1ps \
 	  -Wno-DECLFILENAME -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM \
 	  --top-module tb_branch_predictor --Mdir obj_dir_bp \
 	  rtl/branch_predictor.sv tb/tb_branch_predictor.sv
