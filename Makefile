@@ -36,7 +36,7 @@ VFLAGS = --binary --timing --trace --assert -Wall \
          --top-module $(TOP_MODULE) \
          --Mdir $(BUILD_DIR)
 
-.PHONY: all build test assemble clean
+.PHONY: all build test assemble clean bp_test
 
 all: test
 
@@ -52,4 +52,12 @@ assemble:
 	$(PYTHON) sw/asm.py $(PROGRAM)
 
 clean:
-	rm -rf $(BUILD_DIR) *.vcd retire_log.txt golden_log.txt
+	rm -rf $(BUILD_DIR) obj_dir_bp *.vcd retire_log.txt golden_log.txt
+
+# Phase 2b: standalone unit test of the BHT + BTB (writes bp_unit.vcd)
+bp_test:
+	$(VERILATOR) --binary --timing --trace --assert -Wall --timescale 1ns/1ps \
+	  -Wno-DECLFILENAME -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM \
+	  --top-module tb_branch_predictor --Mdir obj_dir_bp \
+	  rtl/branch_predictor.sv tb/tb_branch_predictor.sv
+	./obj_dir_bp/Vtb_branch_predictor

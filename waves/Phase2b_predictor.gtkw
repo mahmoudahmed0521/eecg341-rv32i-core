@@ -1,0 +1,65 @@
+[*]
+[*] GTKWave save file for Phase 2b (branch predictor in the full pipeline)
+[*] Open with:  gtkwave dump.vcd waves/Phase2b_predictor.gtkw
+[*]
+[dumpfile] "dump.vcd"
+[timestart] 0
+[treeopen] TOP.tb_core.
+[sst_expanded] 1
+@200
+-CLOCK
+@28
+TOP.tb_core.dut.clk
+TOP.tb_core.dut.rst_n
+@200
+-
+-FETCH: what the predictor guesses
+@24
+[color] 3
+TOP.tb_core.dut.if_pc[31:0]
+@28
+[color] 3
+TOP.tb_core.dut.pred_taken_if
+@24
+[color] 3
+TOP.tb_core.dut.pred_target_if[31:0]
+@200
+-
+-EX: the branch resolves
+@24
+[color] 2
+TOP.tb_core.dut.idex_pc_q[31:0]
+@28
+[color] 2
+TOP.tb_core.dut.idex_valid_q
+TOP.tb_core.dut.idex_pred_taken_q
+@24
+[color] 2
+TOP.tb_core.dut.ex_pred_next[31:0]
+TOP.tb_core.dut.ex_actual_next[31:0]
+@28
+[color] 5
+TOP.tb_core.dut.mispredict_ex
+@200
+-
+-FLUSH and REDIRECT
+@28
+[color] 5
+TOP.tb_core.dut.pc_redirect
+@24
+[color] 5
+TOP.tb_core.dut.pc_redirect_target[31:0]
+@200
+-
+-PREDICTOR TRAINING
+@28
+[color] 4
+TOP.tb_core.dut.bp_update_en
+@200
+-
+-COUNTERS (testbench)
+@24
+TOP.tb_core.n_branches[31:0]
+TOP.tb_core.n_mispredict[31:0]
+[pattern_trace] 1
+[pattern_trace] 0
