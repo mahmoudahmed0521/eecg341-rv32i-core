@@ -21,16 +21,26 @@ module core_top import rv32i_pkg::*; (
   logic        jump_taken_ex;
   logic [31:0] jump_target_ex;
   logic        mem_stall;     // MEM stage (cache) not ready
-  logic        jump_fire;     // jump_taken_ex that actually advances
+  logic        trap_taken_mem;
+  logic        pc_redirect;
+  logic [31:0] pc_redirect_target;
+  logic        pred_taken_if;        // Phase 2b: prediction for the PC being fetched
+  logic [31:0] pred_target_if;
+  logic        mispredict_ex;
+  logic [31:0] redirect_target_ex;   // Phase 2b: correct next PC after a misprediction
 
-  assign jump_fire = jump_taken_ex && !mem_stall;
+  // Trap in MEM has higher priority than a misprediction found in EX
+  assign pc_redirect        = (trap_taken_mem || mispredict_ex) && !mem_stall;
+  assign pc_redirect_target = trap_taken_mem ? TRAP_VECTOR : redirect_target_ex;
 
   if_stage if_stage_inst (
       .clk           (clk),
       .rst_n         (rst_n),
-      .stall         (stall_if || mem_stall),
-      .pc_sel_jump   (jump_fire),
-      .pc_jump_target(jump_target_ex),
+      .stall         ((stall_if || mem_stall) && !pc_redirect),
+      .pc_sel_jump   (pc_redirect),
+      .pc_jump_target(pc_redirect_target),
+      .pred_taken    (pred_taken_if),
+      .pred_target   (pred_target_if),
       .pc_out        (if_pc),
       .instr_out     (if_instr)
   );
@@ -38,20 +48,28 @@ module core_top import rv32i_pkg::*; (
   // ============== IF/ID register ==============
   logic        ifid_valid_q;
   logic [31:0] ifid_pc_q, ifid_instr_q;
+  logic        ifid_pred_taken_q;
+  logic [31:0] ifid_pred_target_q;
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      ifid_valid_q <= 1'b0;
-      ifid_pc_q    <= 32'd0;
-      ifid_instr_q <= 32'h0000_0013; // NOP
-    end else if (jump_fire) begin
-      ifid_valid_q <= 1'b0;
-      ifid_pc_q    <= 32'd0;
-      ifid_instr_q <= 32'h0000_0013;
+      ifid_valid_q       <= 1'b0;
+      ifid_pc_q          <= 32'd0;
+      ifid_instr_q       <= 32'h0000_0013; // NOP
+      ifid_pred_taken_q  <= 1'b0;
+      ifid_pred_target_q <= 32'd0;
+    end else if (pc_redirect) begin
+      ifid_valid_q       <= 1'b0;
+      ifid_pc_q          <= 32'd0;
+      ifid_instr_q       <= 32'h0000_0013;
+      ifid_pred_taken_q  <= 1'b0;
+      ifid_pred_target_q <= 32'd0;
     end else if (!stall_id && !mem_stall) begin
-      ifid_valid_q <= 1'b1;
-      ifid_pc_q    <= if_pc;
-      ifid_instr_q <= if_instr;
+      ifid_valid_q       <= 1'b1;
+      ifid_pc_q          <= if_pc;
+      ifid_instr_q       <= if_instr;
+      ifid_pred_taken_q  <= pred_taken_if;
+      ifid_pred_target_q <= pred_target_if;
     end
   end
 
@@ -84,6 +102,8 @@ module core_top import rv32i_pkg::*; (
   logic [31:0] idex_pc_q, idex_rs1_q, idex_rs2_q, idex_imm_q;
   logic [4:0]  idex_rs1_addr_q, idex_rs2_addr_q, idex_rd_addr_q;
   ctrl_t       idex_ctrl_q;
+  logic        idex_pred_taken_q;
+  logic [31:0] idex_pred_target_q;
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
@@ -96,10 +116,12 @@ module core_top import rv32i_pkg::*; (
       idex_rs1_addr_q <= 5'd0;
       idex_rs2_addr_q <= 5'd0;
       idex_rd_addr_q  <= 5'd0;
+      idex_pred_taken_q  <= 1'b0;
+      idex_pred_target_q <= 32'd0;
     end else if (mem_stall) begin
       // frozen: hold ID/EX while the MEM stage is waiting
-      idex_valid_q    <= idex_valid_q;
-    end else if (jump_taken_ex || bubble_ex) begin
+      idex_valid_q       <= idex_valid_q;
+    end else if (pc_redirect || bubble_ex) begin
       idex_valid_q    <= 1'b0;
       idex_ctrl_q     <= '0;
       idex_pc_q       <= 32'd0;
@@ -109,6 +131,8 @@ module core_top import rv32i_pkg::*; (
       idex_rs1_addr_q <= 5'd0;
       idex_rs2_addr_q <= 5'd0;
       idex_rd_addr_q  <= 5'd0;
+      idex_pred_taken_q  <= 1'b0;
+      idex_pred_target_q <= 32'd0;
     end else begin
       idex_valid_q    <= ifid_valid_q;
       idex_ctrl_q     <= ifid_valid_q ? id_ctrl : '0;
@@ -119,6 +143,8 @@ module core_top import rv32i_pkg::*; (
       idex_rs1_addr_q <= id_rs1_addr;
       idex_rs2_addr_q <= id_rs2_addr;
       idex_rd_addr_q  <= id_rd_addr;
+      idex_pred_taken_q  <= ifid_pred_taken_q;
+      idex_pred_target_q <= ifid_pred_target_q;
     end
   end
 
@@ -176,6 +202,38 @@ module core_top import rv32i_pkg::*; (
       .jump_target   (jump_target_ex),
       .jump_taken    (jump_taken_ex)
   );
+
+  assign jump_taken_ex = idex_valid_q && ex_jump_taken;
+
+  // ---- Phase 2b: compare what fetch guessed with what really happens ----
+  // A mismatch in direction OR target means the instructions fetched after
+  // this one are on the wrong path: flush them and restart at the right PC.
+  logic [31:0] ex_actual_next, ex_pred_next;
+  assign ex_actual_next     = ex_jump_taken ? jump_target_ex : (idex_pc_q + 32'd4);
+  assign ex_pred_next       = idex_pred_taken_q ? idex_pred_target_q : (idex_pc_q + 32'd4);
+  assign mispredict_ex      = idex_valid_q && (ex_actual_next != ex_pred_next);
+  assign redirect_target_ex = ex_actual_next;
+
+  // ---- Phase 2b: branch predictor (BHT + BTB) ----
+  // Train only on real (non-squashed) branches and JAL. JALR is not trained:
+  // its target depends on a register, so it is resolved in EX as before.
+  logic bp_update_en;
+  assign bp_update_en = idex_valid_q && !trap_taken_mem &&
+                        (idex_ctrl_q.is_branch ||
+                         (idex_ctrl_q.is_jump && idex_ctrl_q.opa_sel == OP_A_PC));
+
+  branch_predictor #(.ENTRIES(64)) branch_predictor_inst (
+      .clk          (clk),
+      .rst_n        (rst_n),
+      .fetch_pc     (if_pc),
+      .pred_taken   (pred_taken_if),
+      .pred_target  (pred_target_if),
+      .update_en    (bp_update_en),
+      .update_pc    (idex_pc_q),
+      .update_taken (ex_jump_taken),
+      .update_target(jump_target_ex)
+  );
+
 
   // ============== EX/MEM register ==============
   logic        exmem_valid_q;

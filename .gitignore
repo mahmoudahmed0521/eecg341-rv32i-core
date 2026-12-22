@@ -19,3 +19,6 @@ tb/cache/mut/
 retire_log.txt
 work_golden_log.txt
 work_cache/
+obj_dir_bp/
+rand_tmp/
+rand_fail/

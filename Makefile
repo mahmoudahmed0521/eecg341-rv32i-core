@@ -38,8 +38,15 @@ regress: obj_cache/Vtb_core obj_base/Vtb_core
 	python3 -I sw/run_cache_regression.py
 
 clean:
-	rm -rf obj_cache obj_base work_* dump.vcd retire_log.txt
+	rm -rf obj_cache obj_base obj_dir_bp work_* *.vcd retire_log.txt golden_log.txt
 	$(MAKE) -C tb/cache clean
 
-.PHONY: build build_base run cache_tb regress clean
-# ----------------------------------------------------------------------------
+.PHONY: all build build_base test assemble run cache_tb regress bp_test clean
+
+# Phase 2b: standalone unit test of the BHT + BTB (writes bp_unit.vcd)
+bp_test:
+	$(VERILATOR) --binary --timing --trace --assert -Wall --timescale 1ns/1ps \
+	  -Wno-DECLFILENAME -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM \
+	  --top-module tb_branch_predictor --Mdir obj_dir_bp \
+	  rtl/branch_predictor.sv tb/tb_branch_predictor.sv
+	./obj_dir_bp/Vtb_branch_predictor

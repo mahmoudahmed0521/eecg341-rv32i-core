@@ -7,6 +7,8 @@ module if_stage (
     input  logic        stall,          // Hold PC (from hazard_unit)
     input  logic        pc_sel_jump,    // 1 = redirect PC (from EX)
     input  logic [31:0] pc_jump_target,
+    input  logic        pred_taken,     // Phase 2b: predicted taken (from BHT/BTB)
+    input  logic [31:0] pred_target,    // Phase 2b: predicted target
     output logic [31:0] pc_out,
     output logic [31:0] instr_out
 );
@@ -20,8 +22,9 @@ module if_stage (
   );
 
   always_comb begin
-    if (pc_sel_jump) pc_d = pc_jump_target;
-    else             pc_d = pc_q + 32'd4;
+    if (pc_sel_jump)     pc_d = pc_jump_target;   // redirect from EX/trap wins
+    else if (pred_taken) pc_d = pred_target;      // follow the prediction
+    else                 pc_d = pc_q + 32'd4;
   end
 
   always_ff @(posedge clk or negedge rst_n) begin
