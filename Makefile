@@ -44,6 +44,16 @@ clean:
 
 .PHONY: all build build_base test assemble run cache_tb regress bp_test clean
 
+# Phase 3b: standalone TLB + page walker test, and full-core TLB tests
+tlb_test:
+	verilator --binary --timing --trace --assert -Wall --timescale 1ns/1ps \
+	  -Wno-DECLFILENAME -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM \
+	  -Wno-SYNCASYNCNET --top-module tb_tlb --Mdir obj_dir_tlb rtl/tlb.sv rtl/ptw.sv tb/tb_tlb.sv
+	./obj_dir_tlb/Vtb_tlb
+
+tlb_regress: obj_cache/Vtb_core obj_base/Vtb_core
+	python3 -I sw/run_tlb_tests.py
+
 # Phase 2b: standalone unit test of the BHT + BTB (writes bp_unit.vcd)
 bp_test:
 	verilator --binary --timing --trace --assert -Wall --timescale 1ns/1ps \
@@ -51,10 +61,3 @@ bp_test:
 	  --top-module tb_branch_predictor --Mdir obj_dir_bp \
 	  rtl/branch_predictor.sv tb/tb_branch_predictor.sv
 	./obj_dir_bp/Vtb_branch_predictor
-
-# Phase 3b: standalone TLB + page walker test
-tlb_test:
-	verilator --binary --timing --trace --assert -Wall --timescale 1ns/1ps \
-	  -Wno-DECLFILENAME -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM \
-	  -Wno-SYNCASYNCNET --top-module tb_tlb --Mdir obj_dir_tlb rtl/tlb.sv rtl/ptw.sv tb/tb_tlb.sv
-	./obj_dir_tlb/Vtb_tlb
