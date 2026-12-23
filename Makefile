@@ -61,3 +61,7 @@ bp_test:
 	  --top-module tb_branch_predictor --Mdir obj_dir_bp \
 	  rtl/branch_predictor.sv tb/tb_branch_predictor.sv
 	./obj_dir_bp/Vtb_branch_predictor
+
+# Bonus: functional coverage report (writes docs/coverage_report.md)
+coverage: obj_cache/Vtb_core
+	python3 -I sw/run_coverage.py
