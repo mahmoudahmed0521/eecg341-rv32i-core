@@ -1,0 +1,68 @@
+[1mdiff --git a/docs/phase3b_tlb.md b/docs/phase3b_tlb.md[m
+[1mindex 435bdc6..e19e88f 100644[m
+[1m--- a/docs/phase3b_tlb.md[m
+[1m+++ b/docs/phase3b_tlb.md[m
+[36m@@ -1,6 +1,6 @@[m
+ # Phase 3b: TLB and single-level page walk[m
+ [m
+[31m-## Design[m
+[32m+[m[32m## 3.1 Design Summary[m
+ | Item | Choice |[m
+ |---|---|[m
+ | Page size | 256 bytes. Data memory is 16 KB = 64 pages (4 KB pages would give only 4, fewer than the TLB holds) |[m
+[36m@@ -16,12 +16,14 @@[m [mFiles: `rtl/tlb.sv`, `rtl/ptw.sv` (new), `rtl/mem_stage.sv`, `rtl/core_top.sv`,[m
+ `tb/tb_tlb.sv`, `sw/gen_tlb_tests.py`, `sw/run_tlb_tests.py`, `Makefile`.[m
+ [m
+ A TLB hit adds no cycle. A miss holds the pipeline with the same `mem_stall` as the cache while the[m
+[31m-walker reads the PTE from backing memory: 4 cycles per miss at the default latency of 2.[m
+[32m+[m[32mhardware walker reads the PTE from backing memory: 4 cycles per miss at the default latency of 2.[m
+ [m
+ Limits: there are no CSR instructions, so the table base is fixed and there is no TLB flush.[m
+ A program that overwrites a PTE will not affect an entry already in the TLB.[m
+ [m
+[31m-## Tests[m
+[32m+[m[32m## 3.2 Verification Testbenches, Test Cases & Hit-Rate Measurements[m
+[32m+[m
+[32m+[m[32m### Tests[m
+ | Test | Checks | Result |[m
+ |---|---|---|[m
+ | `make tlb_test` | hit, miss, FIFO eviction, V bit, permissions, out of range | 19 checks, 0 errors |[m
+[36m@@ -36,7 +38,16 @@[m [mA program that overwrites a PTE will not affect an entry already in the TLB.[m
+ The golden model has no virtual memory, so fault and alias results are checked against values[m
+ worked out from the program sources. Programs that trap are compared up to the trap.[m
+ [m
+[31m-## Measurements (cached build, backing latency 2)[m
+[32m+[m[32m### Measurements (cached build, backing latency 2)[m
+[32m+[m[32m| Test File / Trace | Access Pattern | Cache Hit Rate (%) | TLB Hit Rate (%) | CPI Impact (VM off → on) |[m
+[32m+[m[32m|---|---|---|---|---|[m
+[32m+[m[32m| `tlb_same_page` | Sequential words in one page (spatial + temporal) | 75.00 | 98.44 | 2.18 → 2.21 (+0.03) |[m
+[32m+[m[32m| `tlb_fit_8pages` | 8 pages revisited, fits the TLB (temporal) | 0.00 | 93.75 | 3.51 → 3.59 (+0.08) |[m
+[32m+[m[32m| `tlb_thrash_12pages` | 12 pages in a cycle, exceeds the TLB (conflict) | 0.00 | 50.00 | 3.56 → 4.19 (+0.63) |[m
+[32m+[m[32m| `tlb_stride_walk` | 16-byte stride across 16 pages (spatial) | 0.00 | 93.75 | 3.60 → 3.65 (+0.05) |[m
+[32m+[m
+[32m+[m[32mDetailed counts:[m
+[32m+[m
+ | Program | Translations | Misses | Hit rate | Cycles, VM off | Cycles, VM on | CPI off | CPI on |[m
+ |---|---|---|---|---|---|---|---|[m
+ | `tlb_same_page` | 64 | 1 | 98.44% | 426 | 430 | 2.18 | 2.21 |[m
+[36m@@ -48,17 +59,17 @@[m [mIn `tlb_thrash_12pages` every first touch of a page misses, because FIFO with 12[m
+ always evicts the page needed next. It still shows 50% because each store is followed by a load[m
+ from the same page.[m
+ [m
+[31m-## Waveforms[m
+[32m+[m[32m### Waveforms[m
+ `make build`, then `./obj_cache/Vtb_core +PROGRAM=tb/programs/tlb_fit_8pages.hex +VM`[m
+ (or `tlb_fault_load.hex +VM +PT=tb/programs/tlb_fault.pt`), then[m
+ `gtkwave dump.vcd waves/Phase3b_tlb.gtkw`.[m
+ [m
+ [m
+[31m-## Screenshots[m
+[32m+[m[32m### Screenshots[m
+ ![TLB miss](tlb_miss.png)[m
+ ![Page fault](tlb_fault.png)[m
+ [m
+[31m-## AI usage (coverage)[m
+[32m+[m[32m## 3.3 Explicit AI Usage[m
+ [m
+ **Tool:** Claude (Sonnet 5.6).[m
+ [m
