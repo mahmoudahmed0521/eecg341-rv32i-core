@@ -16,10 +16,34 @@ module tb_core;
   logic clk   = 1'b0;
   logic rst_n = 1'b0;
 
+  logic vm_enable = 1'b0;
+
   core_top dut (
-      .clk  (clk),
-      .rst_n(rst_n)
+      .clk      (clk),
+      .rst_n    (rst_n),
+      .vm_enable(vm_enable)
   );
+
+  // ---- Phase 3b: load the page table into data memory ----
+  // Identity map by default; +PT=<file> loads a custom table.
+  string       pt_file;
+  logic [31:0] pt [0:63];
+
+  initial begin
+    if ($test$plusargs("VM")) begin
+      vm_enable = 1'b1;
+      for (int i = 0; i < 64; i++) pt[i] = (32'(i) << 8) | ((i == 63) ? 32'h3 : 32'h7);
+      if ($value$plusargs("PT=%s", pt_file)) $readmemh(pt_file, pt);
+      #1;
+      for (int i = 0; i < 64; i++)
+        for (int b = 0; b < 4; b++)
+`ifdef NO_CACHE
+          dut.mem_stage_inst.g_nocache.dmem_inst.mem[32'h3F00 + 4*i + b] = pt[i][8*b +: 8];
+`else
+          dut.mem_stage_inst.g_cache.backend_inst.dmem_inst.mem[32'h3F00 + 4*i + b] = pt[i][8*b +: 8];
+`endif
+    end
+  end
 
   always #5 clk <= ~clk;
 

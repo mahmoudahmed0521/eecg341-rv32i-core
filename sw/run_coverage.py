@@ -34,9 +34,16 @@ total, per_prog = {}, {}
 for hexp in sorted(glob.glob("tb/programs/*.hex")):
     name = os.path.basename(hexp)
     wd = os.path.join(ROOT, "work_cov"); os.makedirs(wd, exist_ok=True)
-    out = subprocess.run([EXE, f"+PROGRAM={os.path.join(ROOT, hexp)}", "+MAX_CYCLES=30000",
-                          "+cov_stats", "+cache_stats", "+tlb_stats"],
-                         cwd=wd, capture_output=True, text=True).stdout
+    def sim(*args):
+        return subprocess.run([EXE, f"+PROGRAM={os.path.join(ROOT, hexp)}", "+MAX_CYCLES=30000", *args],
+                              cwd=wd, capture_output=True, text=True).stdout
+
+    out = sim("+cov_stats", "+cache_stats")
+    # TLB events come from a second run with translation on, so the other counts are not doubled
+    stem = name[:-4]
+    table = next((t for t in ("remap", "alias", "fault") if stem.startswith(f"tlb_{t}")), None)
+    pt_args = [f"+PT={os.path.join(ROOT, 'tb', 'programs', f'tlb_{table}.pt')}"] if table else []
+    vm_out = sim("+VM", "+tlb_stats", *pt_args)
     ev = {}
     m = re.search(r"cov_stats:(.*)", out)
     if m:
@@ -45,7 +52,7 @@ for hexp in sorted(glob.glob("tb/programs/*.hex")):
     m = re.search(r"cache_stats: rd_hit=(\d+) rd_miss=(\d+) wr_hit=(\d+) wr_miss=(\d+)", out)
     if m:
         ev["cache_read_hit"], ev["cache_read_miss_fill"], ev["cache_write_hit"], ev["cache_write_miss"] = map(int, m.groups())
-    m = re.search(r"tlb_stats: translations=(\d+) hits=(\d+) misses=(\d+) faults=(\d+)", out)
+    m = re.search(r"tlb_stats: translations=(\d+) hits=(\d+) misses=(\d+) faults=(\d+)", vm_out)
     if m:
         ev["tlb_hit"], ev["tlb_miss_walk_fill"], ev["tlb_page_fault"] = int(m.group(2)), int(m.group(3)), int(m.group(4))
     per_prog[name] = ev
@@ -55,12 +62,12 @@ for hexp in sorted(glob.glob("tb/programs/*.hex")):
 have_tlb = any(k.startswith("tlb_") for k in total)
 lines, gaps, n_all, n_hit = [], [], 0, 0
 lines.append("# Functional coverage report (bonus)\n")
-lines.append(f"Programs run: {len(per_prog)} (all of `tb/programs/*.hex`), cached core.\n")
+lines.append(f"Programs run: {len(per_prog)} (all of `tb/programs/*.hex`), cached core. TLB counts come from a second run with `+VM`.\n")
 for g, names in GROUPS:
     lines.append(f"\n## {g}\n\n| Event | Count | Covered by |\n|---|---|---|")
     for n in names:
         if g == "TLB" and not have_tlb:
-            lines.append(f"| {n} | n/a | TLB not in this build (Phase 3b not merged) |"); continue
+            lines.append(f"| {n} | n/a | no TLB statistics in this build |"); continue
         n_all += 1
         c = total.get(n, 0)
         progs = [p for p, e in per_prog.items() if e.get(n, 0) > 0]

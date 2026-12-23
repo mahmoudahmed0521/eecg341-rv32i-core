@@ -1,0 +1,20 @@
+[dumpfile] "dump.vcd"
+tb_core.dut.mem_stage_inst.clk
+tb_core.dut.mem_stage_inst.vm_enable
+tb_core.dut.mem_stage_inst.alu_result[31:0]
+tb_core.dut.mem_stage_inst.paddr[31:0]
+tb_core.dut.mem_stage_inst.tlb_hit
+tb_core.dut.mem_stage_inst.ptw_start
+tb_core.dut.mem_stage_inst.mem_stall
+tb_core.dut.mem_stage_inst.ptw_req_valid
+tb_core.dut.mem_stage_inst.ptw_req_addr[31:0]
+tb_core.dut.mem_stage_inst.ptw_rdata[31:0]
+tb_core.dut.mem_stage_inst.refill_en
+tb_core.dut.mem_stage_inst.refill_vpn[23:0]
+tb_core.dut.mem_stage_inst.refill_ppn[23:0]
+tb_core.dut.mem_stage_inst.page_fault
+tb_core.dut.mem_stage_inst.ptw_inst.state_q[1:0]
+tb_core.dut.mem_stage_inst.tlb_inst.valid_q[7:0]
+tb_core.dut.trap_taken_mem
+tb_core.dut.mcause_q[31:0]
+tb_core.dut.mepc_q[31:0]

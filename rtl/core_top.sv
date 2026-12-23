@@ -18,7 +18,8 @@ module core_top import rv32i_pkg::*; #(
     parameter logic [31:0] TRAP_VECTOR = 32'h0000_0100
 ) (
     input logic clk,
-    input logic rst_n
+    input logic rst_n,
+    input logic vm_enable
 );
 
   // ================= IF =================
@@ -285,6 +286,8 @@ module core_top import rv32i_pkg::*; #(
   logic        exc_load_misalign_mem;
   logic        exc_store_misalign_mem;
   logic        mem_misalign_addr;
+  logic        early_trap_mem;
+  logic        page_fault_mem;
   logic [31:0] trap_cause_mem;
   logic        mem_stage_valid;
   ctrl_t       mem_stage_ctrl;
@@ -295,6 +298,8 @@ module core_top import rv32i_pkg::*; #(
   //   2 = illegal instruction
   //   4 = load address misaligned
   //   6 = store address misaligned
+  //  13 = load page fault
+  //  15 = store page fault
   //  11 = environment call from M-mode (ECALL)
   always_comb begin
     unique case (exmem_ctrl_q.mem_size)
@@ -309,23 +314,29 @@ module core_top import rv32i_pkg::*; #(
     exc_load_misalign_mem  = exmem_valid_q && exmem_ctrl_q.mem_read  && mem_misalign_addr;
     exc_store_misalign_mem = exmem_valid_q && exmem_ctrl_q.mem_write && mem_misalign_addr;
 
-    trap_taken_mem = exc_instr_misalign_mem ||
+    early_trap_mem = exc_instr_misalign_mem ||
                      exc_illegal_mem        ||
                      exc_ecall_mem          ||
                      exc_load_misalign_mem  ||
                      exc_store_misalign_mem;
+  end
+
+  assign trap_taken_mem = early_trap_mem || page_fault_mem;
+
+  always_comb begin
 
     if (exc_instr_misalign_mem)      trap_cause_mem = 32'd0;
     else if (exc_illegal_mem)        trap_cause_mem = 32'd2;
     else if (exc_ecall_mem)          trap_cause_mem = 32'd11;
     else if (exc_load_misalign_mem)  trap_cause_mem = 32'd4;
     else if (exc_store_misalign_mem) trap_cause_mem = 32'd6;
+    else if (page_fault_mem)         trap_cause_mem = exmem_ctrl_q.mem_write ? 32'd15 : 32'd13;
     else                             trap_cause_mem = 32'd0;
 
     // Prevent a faulting store/load from reaching the cache
-    mem_stage_valid = exmem_valid_q && !trap_taken_mem;
+    mem_stage_valid = exmem_valid_q && !early_trap_mem;
     mem_stage_ctrl  = '0;
-    if (!trap_taken_mem) begin
+    if (!early_trap_mem) begin
       mem_stage_ctrl = exmem_ctrl_q;
     end
   end
@@ -353,11 +364,13 @@ module core_top import rv32i_pkg::*; #(
       .clk       (clk),
       .rst_n     (rst_n),
       .valid     (mem_stage_valid),
+      .vm_enable (vm_enable),
       .ctrl      (mem_stage_ctrl),
       .alu_result(exmem_alu_result_q),
       .store_data(exmem_store_data_q),
       .mem_rdata (mem_rdata),
-      .mem_stall (mem_stall)
+      .mem_stall (mem_stall),
+      .page_fault(page_fault_mem)
   );
 
   // ============== MEM/WB register ==============

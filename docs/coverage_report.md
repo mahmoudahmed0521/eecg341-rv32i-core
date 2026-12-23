@@ -1,38 +1,38 @@
 # Functional coverage report (bonus)
 
-Programs run: 39 (all of `tb/programs/*.hex`), cached core.
+Programs run: 50 (all of `tb/programs/*.hex`), cached core. TLB counts come from a second run with `+VM`.
 
 
 ## Hazards
 
 | Event | Count | Covered by |
 |---|---|---|
-| fwd_exmem_a | 570 | bench_alt.hex, bench_loop.hex, bench_nested.hex (+22 more) |
-| fwd_exmem_b | 80 | bench_nested.hex, cache_branch_over_stall.hex, cache_byte_half_word.hex (+19 more) |
-| fwd_memwb_a | 341 | bench_alt.hex, bench_loop.hex, bench_nested.hex (+21 more) |
-| fwd_memwb_b | 576 | bench_alt.hex, bench_loop.hex, bench_nested.hex (+33 more) |
-| fwd_priority_both | 9 | cache_byte_half_word.hex, cache_dependent_chain.hex, hz3_priority.hex (+1 more) |
-| load_use_stall | 148 | cache_byte_half_word.hex, cache_conflict.hex, cache_dependent_chain.hex (+8 more) |
-| x0_write_then_read | 123 | bench_alt.hex, bench_loop.hex, bench_nested.hex (+36 more) |
+| fwd_exmem_a | 1044 | bench_alt.hex, bench_loop.hex, bench_nested.hex (+31 more) |
+| fwd_exmem_b | 85 | bench_nested.hex, cache_branch_over_stall.hex, cache_byte_half_word.hex (+23 more) |
+| fwd_memwb_a | 367 | bench_alt.hex, bench_loop.hex, bench_nested.hex (+30 more) |
+| fwd_memwb_b | 1060 | bench_alt.hex, bench_loop.hex, bench_nested.hex (+40 more) |
+| fwd_priority_both | 10 | cache_byte_half_word.hex, cache_dependent_chain.hex, hz3_priority.hex (+2 more) |
+| load_use_stall | 598 | cache_byte_half_word.hex, cache_conflict.hex, cache_dependent_chain.hex (+13 more) |
+| x0_write_then_read | 134 | bench_alt.hex, bench_loop.hex, bench_nested.hex (+47 more) |
 
 ## Branches
 
 | Event | Count | Covered by |
 |---|---|---|
-| beq_taken | 27 | bench_alt.hex, test_all_branches.hex, test_bp_jal_loop.hex (+3 more) |
-| bne_taken | 465 | bench_alt.hex, bench_loop.hex, bench_nested.hex (+11 more) |
+| beq_taken | 31 | bench_alt.hex, test_all_branches.hex, test_bp_jal_loop.hex (+4 more) |
+| bne_taken | 912 | bench_alt.hex, bench_loop.hex, bench_nested.hex (+16 more) |
 | blt_taken | 2 | test_all_branches.hex, test_ph1_ph2_combo.hex |
 | bge_taken | 1 | test_all_branches.hex |
 | bltu_taken | 1 | test_all_branches.hex |
 | bgeu_taken | 1 | test_all_branches.hex |
 | beq_not_taken | 31 | bench_alt.hex, test_all_branches.hex, test_bp_jal_loop.hex (+1 more) |
-| bne_not_taken | 30 | bench_alt.hex, bench_loop.hex, bench_nested.hex (+11 more) |
+| bne_not_taken | 51 | bench_alt.hex, bench_loop.hex, bench_nested.hex (+16 more) |
 | blt_not_taken | 1 | test_all_branches.hex |
 | bge_not_taken | 1 | test_all_branches.hex |
 | bltu_not_taken | 1 | test_all_branches.hex |
 | bgeu_not_taken | 1 | test_all_branches.hex |
-| branch_pred_correct | 462 | bench_alt.hex, bench_loop.hex, bench_nested.hex (+13 more) |
-| branch_mispredict | 100 | bench_alt.hex, bench_loop.hex, bench_nested.hex (+15 more) |
+| branch_pred_correct | 905 | bench_alt.hex, bench_loop.hex, bench_nested.hex (+18 more) |
+| branch_mispredict | 129 | bench_alt.hex, bench_loop.hex, bench_nested.hex (+20 more) |
 
 ## Exceptions
 
@@ -49,20 +49,20 @@ Programs run: 39 (all of `tb/programs/*.hex`), cached core.
 
 | Event | Count | Covered by |
 |---|---|---|
-| cache_read_hit | 132 | cache_branch_over_stall.hex, cache_byte_half_word.hex, cache_conflict.hex (+10 more) |
-| cache_read_miss_fill | 98 | cache_branch_over_stall.hex, cache_byte_half_word.hex, cache_conflict.hex (+14 more) |
-| cache_write_hit | 28 | cache_branch_over_stall.hex, cache_byte_half_word.hex, cache_dependent_chain.hex (+4 more) |
-| cache_write_miss | 111 | cache_byte_half_word.hex, cache_conflict.hex, cache_dependent_chain.hex (+13 more) |
+| cache_read_hit | 157 | cache_branch_over_stall.hex, cache_byte_half_word.hex, cache_conflict.hex (+12 more) |
+| cache_read_miss_fill | 530 | cache_branch_over_stall.hex, cache_byte_half_word.hex, cache_conflict.hex (+23 more) |
+| cache_write_hit | 53 | cache_branch_over_stall.hex, cache_byte_half_word.hex, cache_dependent_chain.hex (+6 more) |
+| cache_write_miss | 285 | cache_byte_half_word.hex, cache_conflict.hex, cache_dependent_chain.hex (+19 more) |
 
 ## TLB
 
 | Event | Count | Covered by |
 |---|---|---|
-| tlb_hit | n/a | TLB not in this build (Phase 3b not merged) |
-| tlb_miss_walk_fill | n/a | TLB not in this build (Phase 3b not merged) |
-| tlb_page_fault | n/a | TLB not in this build (Phase 3b not merged) |
+| tlb_hit | 873 | cache_branch_over_stall.hex, cache_byte_half_word.hex, cache_conflict.hex (+19 more) |
+| tlb_miss_walk_fill | 154 | cache_branch_over_stall.hex, cache_byte_half_word.hex, cache_conflict.hex (+27 more) |
+| tlb_page_fault | 4 | tlb_fault_load.hex, tlb_fault_range.hex, tlb_fault_store_hit.hex (+1 more) |
 
-**Covered 31 of 31 instrumented events.**
+**Covered 34 of 34 instrumented events.**
 
 
 ## Gaps
