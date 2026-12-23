@@ -3,7 +3,7 @@
 **Team Size:** 4–6 students · **ISA:** RV32I · **Toolchain:** SystemVerilog + Verilator 5.0+ + Python 3  
 **Final Deadline:** Tuesday, December 22, 2026 *(No late submissions accepted)*
 
-This repository is the starter skeleton for building a 5-stage pipelined **RV32I** processor in SystemVerilog. It includes a working datapath skeleton (`rtl/`), module stubs for all phases, a standalone RV32I assembler (`sw/asm.py`), an expanded reference simulator (`sw/golden_model.py`), and a Verilator testbench harness (`tb/tb_core.sv`).
+This repository contains our 5-stage pipelined **RV32I** processor in SystemVerilog, with hazard handling, exceptions, branch prediction, a data cache and a TLB with a hardware page table walker. It includes the RTL (`rtl/`), testbenches and test programs (`tb/`), a standalone RV32I assembler (`sw/asm.py`), a reference simulator (`sw/golden_model.py`) and regression scripts.
 
 ---
 
@@ -24,35 +24,29 @@ The phases below are provided purely as a structured outline to guide your imple
 ## 2. Repository Layout
 
 ```text
-rv32i-core/
+eecg341-rv32i-core/
 ├── rtl/
-│   ├── rv32i_pkg.sv          # Shared enums and ctrl_t struct
-│   ├── regfile.sv            # 32x32 register file (with WB-to-ID bypass)
-│   ├── alu.sv                # 32-bit RV32I ALU
-│   ├── imem.sv, dmem.sv      # Ideal instruction and data memories
-│   ├── if_stage.sv           # Fetch stage
-│   ├── id_stage.sv           # Decode + ImmGen stage
-│   ├── ex_stage.sv           # Execute + forwarding muxes
-│   ├── mem_stage.sv          # Memory stage
-│   ├── wb_stage.sv           # Writeback stage
-│   ├── hazard_unit.sv        # [Phase 1 STUB]
-│   ├── branch_predictor.sv   # [Phase 2 STUB]
-│   ├── cache.sv              # [Phase 3 STUB]
-│   ├── tlb.sv                # [Phase 3 STUB]
-│   └── core_top.sv           # Top-level 5-stage pipeline
+│   ├── rv32i_pkg.sv            # Shared enums and ctrl_t struct
+│   ├── core_top.sv             # Top-level 5-stage pipeline, assertions, coverage counters
+│   ├── if_stage.sv, id_stage.sv, ex_stage.sv, mem_stage.sv, wb_stage.sv
+│   ├── regfile.sv, alu.sv      # Register file and ALU
+│   ├── imem.sv, dmem.sv        # Instruction and data memories
+│   ├── hazard_unit.sv          # Forwarding and load-use stall
+│   ├── branch_predictor.sv     # 2-bit BHT + BTB
+│   ├── cache.sv                # Data cache
+│   ├── cache_mem_backend.sv    # Cache to memory adapter
+│   ├── tlb.sv                  # 8-entry fully associative TLB
+│   └── ptw.sv                  # Single-level page table walker
 ├── tb/
-│   ├── tb_core.sv            # Verilator testbench (dumps dump.vcd & retire_log.txt)
-│   └── programs/
-│       ├── phase0_basic.s    # [Phase 0 STUB] Write your own hazard-free smoke test
-│       ├── sample_hazards.s  # Phase 1 hazard test (FAILS until hazard_unit is done)
-│       └── sample_branch.s   # Phase 2 loop/branch test (requires Phase 2 RTL)
-├── sw/
-│   ├── asm.py                # Standalone RV32I assembler (.s -> .hex)
-│   ├── golden_model.py       # Reference RV32I simulator (Phases 0–3)
-│   └── run_test.py           # Cross-platform assemble + simulate + diff runner
-├── docs/
-│   └── report_template.md    # Final report template (cover page, testbenches, AI usage)
-└── Makefile                  # Verilator 5 build & test targets
+│   ├── tb_core.sv              # Full-core testbench (dump.vcd, retire_log.txt)
+│   ├── tb_branch_predictor.sv  # Branch predictor unit test
+│   ├── tb_tlb.sv               # TLB + page walker unit test
+│   ├── cache/                  # Cache testbench
+│   └── programs/               # Test programs (.s, .hex) and page tables (.pt)
+├── sw/                         # Assembler, golden model, test and regression scripts
+├── docs/                       # Report template, per-phase notes, coverage report
+├── waves/                      # GTKWave layouts
+└── Makefile
 ```
 
 ---
@@ -77,35 +71,48 @@ Use the same **Verilator 5.0+** environment verified during the Full Adder warm-
 
 ---
 
-## 4. Writing & Running Tests
+## 4. Building & Running Tests
 
-### Step 1: Complete Phase 0 (Your Own Hazard-Free Smoke Test)
-Open `tb/programs/phase0_basic.s` and write a simple RV32I program with **no data hazards, no branches, and no exceptions** (keep at least 3 independent instructions or `nop`s between any register write and a subsequent read, and end with `ebreak`). Then run:
-```bash
-make test PROGRAM=tb/programs/phase0_basic.s
-```
-Your program should compile cleanly and print **`PASS`** on the unmodified starter RTL, confirming you understand the datapath, assembler, and golden-model verification flow.
+Run all commands from the repository root.
 
-### Step 2: Run the Phase 1 Hazard Test
-Next, run the default test target (`tb/programs/sample_hazards.s`):
-```bash
-make test
-```
-With the unmodified `hazard_unit.sv` stub, `sample_hazards.s` will **FAIL** the trace diff because `x3`, `x4`, `x5`, and `x6` suffer from unresolved RAW and load-use hazards. Once you implement `rtl/hazard_unit.sv`, `make test` should print **`PASS`**.
+| Command | What it does |
+| :--- | :--- |
+| `make build` | Build the core with the data cache (`obj_cache/`) |
+| `make build_base` | Build the core without the cache (`obj_base/`) |
+| `make run PROGRAM=tb/programs/hz4_loaduse.hex` | Run one program and print cache statistics |
+| `make regress` | All programs against the golden model, plus trap checks |
+| `make bp_test` | Branch predictor unit test |
+| `make cache_tb` | Cache testbench |
+| `make tlb_test` | TLB and page walker unit test |
+| `make tlb_regress` | Full-core TLB tests and measurements |
+| `make coverage` | Write `docs/coverage_report.md` |
+| `make clean` | Remove build outputs and logs |
 
-### Step 3: Run Any Custom Assembly Program
-Write a `.s` file in `tb/programs/` ending with `ebreak`, then run:
-```bash
-make test PROGRAM=tb/programs/my_test.s
-```
-`sw/run_test.py` automatically assembles `.s` → `.hex`, runs your Verilator RTL simulation, runs `sw/golden_model.py`, and diffs `retire_log.txt` against `golden_log.txt`.
+To assemble one program, run it and compare it with the golden model:
 
-### Inspect Waveforms (Required for Your Demo)
-Every run generates `dump.vcd` in the repository root:
 ```bash
-gtkwave dump.vcd
+make build
+python3 sw/run_test.py tb/programs/sample_hazards.s --sim obj_cache/Vtb_core
 ```
-*(Or click `dump.vcd` inside VS Code using the **WaveTrace** extension.)*
+
+### Virtual memory (TLB)
+
+Address translation is off by default. Turn it on with `+VM`, which loads an identity page table; `+PT=<file>` loads a custom one:
+
+```bash
+./obj_cache/Vtb_core +PROGRAM=tb/programs/tlb_fit_8pages.hex +VM +tlb_stats
+./obj_cache/Vtb_core +PROGRAM=tb/programs/tlb_fault_load.hex +VM +PT=tb/programs/tlb_fault.pt
+```
+
+Design and results: [docs/phase3b_tlb.md](docs/phase3b_tlb.md).
+
+### Waveforms
+
+Every run writes `dump.vcd` in the repository root. For example:
+
+```bash
+gtkwave dump.vcd waves/Phase3b_tlb.gtkw
+```
 
 ---
 
