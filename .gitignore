@@ -22,3 +22,4 @@ work_cache/
 obj_dir_bp/
 rand_tmp/
 rand_fail/
+obj_dir_tlb/
