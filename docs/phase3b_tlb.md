@@ -57,3 +57,16 @@ from the same page.
 ## Screenshots
 ![TLB miss](tlb_miss.png)
 ![Page fault](tlb_fault.png)
+
+## AI usage (coverage)
+
+**Tool:** Claude (Sonnet 5.6).
+
+**Prompt:** "help me to make a coverage script..."
+
+**AI output:** Found that the coverage script never enabled translation
+(`+VM`), fixed it, and added a `make coverage` target.
+
+**Verification:** We ran the build and tests in Verilator (trap checks:
+22 runs, 0 failures). Coverage is 34/34 events: 873 TLB hits, 154 misses,
+4 page faults.
