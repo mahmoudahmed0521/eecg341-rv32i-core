@@ -81,3 +81,5 @@ from the same page.
 **Verification:** We ran the build and tests in Verilator (trap checks:
 22 runs, 0 failures). Coverage is 34/34 events: 873 TLB hits, 154 misses,
 4 page faults.
+**Report document:** Claude (Sonnet 5.6) also built the Word report from this
+file and wrote the two figure captions. Prompt: "can you make my report as a docx file".
