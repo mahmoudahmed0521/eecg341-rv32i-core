@@ -1,6 +1,6 @@
 # Phase 3b: TLB and single-level page walk
 
-## Design
+## 3.1 Design Summary
 | Item | Choice |
 |---|---|
 | Page size | 256 bytes. Data memory is 16 KB = 64 pages (4 KB pages would give only 4, fewer than the TLB holds) |
@@ -16,12 +16,14 @@ Files: `rtl/tlb.sv`, `rtl/ptw.sv` (new), `rtl/mem_stage.sv`, `rtl/core_top.sv`, 
 `tb/tb_tlb.sv`, `sw/gen_tlb_tests.py`, `sw/run_tlb_tests.py`, `Makefile`.
 
 A TLB hit adds no cycle. A miss holds the pipeline with the same `mem_stall` as the cache while the
-walker reads the PTE from backing memory: 4 cycles per miss at the default latency of 2.
+hardware walker reads the PTE from backing memory: 4 cycles per miss at the default latency of 2.
 
 Limits: there are no CSR instructions, so the table base is fixed and there is no TLB flush.
 A program that overwrites a PTE will not affect an entry already in the TLB.
 
-## Tests
+## 3.2 Verification Testbenches, Test Cases & Hit-Rate Measurements
+
+### Tests
 | Test | Checks | Result |
 |---|---|---|
 | `make tlb_test` | hit, miss, FIFO eviction, V bit, permissions, out of range | 19 checks, 0 errors |
@@ -36,7 +38,16 @@ A program that overwrites a PTE will not affect an entry already in the TLB.
 The golden model has no virtual memory, so fault and alias results are checked against values
 worked out from the program sources. Programs that trap are compared up to the trap.
 
-## Measurements (cached build, backing latency 2)
+### Measurements (cached build, backing latency 2)
+| Test File / Trace | Access Pattern | Cache Hit Rate (%) | TLB Hit Rate (%) | CPI Impact (VM off → on) |
+|---|---|---|---|---|
+| `tlb_same_page` | Sequential words in one page (spatial + temporal) | 75.00 | 98.44 | 2.18 → 2.21 (+0.03) |
+| `tlb_fit_8pages` | 8 pages revisited, fits the TLB (temporal) | 0.00 | 93.75 | 3.51 → 3.59 (+0.08) |
+| `tlb_thrash_12pages` | 12 pages in a cycle, exceeds the TLB (conflict) | 0.00 | 50.00 | 3.56 → 4.19 (+0.63) |
+| `tlb_stride_walk` | 16-byte stride across 16 pages (spatial) | 0.00 | 93.75 | 3.60 → 3.65 (+0.05) |
+
+Detailed counts:
+
 | Program | Translations | Misses | Hit rate | Cycles, VM off | Cycles, VM on | CPI off | CPI on |
 |---|---|---|---|---|---|---|---|
 | `tlb_same_page` | 64 | 1 | 98.44% | 426 | 430 | 2.18 | 2.21 |
@@ -48,12 +59,25 @@ In `tlb_thrash_12pages` every first touch of a page misses, because FIFO with 12
 always evicts the page needed next. It still shows 50% because each store is followed by a load
 from the same page.
 
-## Waveforms
+### Waveforms
 `make build`, then `./obj_cache/Vtb_core +PROGRAM=tb/programs/tlb_fit_8pages.hex +VM`
 (or `tlb_fault_load.hex +VM +PT=tb/programs/tlb_fault.pt`), then
 `gtkwave dump.vcd waves/Phase3b_tlb.gtkw`.
 
 
-## Screenshots
+### Screenshots
 ![TLB miss](tlb_miss.png)
 ![Page fault](tlb_fault.png)
+
+## 3.3 Explicit AI Usage
+
+**Tool:** Claude (Sonnet 5.6).
+
+**Prompt:** "help me to make a coverage script..."
+
+**AI output:** Found that the coverage script never enabled translation
+(`+VM`), fixed it, and added a `make coverage` target.
+
+**Verification:** We ran the build and tests in Verilator (trap checks:
+22 runs, 0 failures). Coverage is 34/34 events: 873 TLB hits, 154 misses,
+4 page faults.
